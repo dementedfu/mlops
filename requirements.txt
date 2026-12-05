@@ -13,4 +13,5 @@ flask_httpauth
 locust
 openpyxl 
 mlflow
+PyYAML
 ruff
