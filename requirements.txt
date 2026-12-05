@@ -14,4 +14,6 @@ locust
 openpyxl 
 mlflow
 PyYAML
+haystack-ai>=3.5,<4
+ollama-haystack>=7.2,<8
 ruff

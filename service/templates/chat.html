@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- автор: Ильяков Максим, МО25-1м -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Чат по объявлениям</title>
+  <style>
+    body { margin: 0; background: #f6f8fa; color: #24292f; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 720px; margin: 36px auto; padding: 0 16px; }
+    nav { display: flex; flex-wrap: wrap; gap: 16px; }
+    a { color: #0969da; }
+    h1 { margin: 16px 0 4px; }
+    .hint, #status { color: #57606a; margin: 6px 0 16px; }
+    #status { min-height: 1.5em; }
+    article { background: white; border: 1px solid #d0d7de; border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+    article.question { background: #eaf3ff; }
+    article p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+    article ul { margin: 4px 0 0; padding-left: 20px; }
+    form { background: white; border: 1px solid #d0d7de; border-radius: 12px; padding: 16px; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    input, textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid #8c959f; border-radius: 6px; font: inherit; margin-bottom: 12px; }
+    textarea { min-height: 85px; resize: vertical; }
+    button { border: 0; border-radius: 6px; background: #0969da; color: white; font: inherit; font-weight: 600; padding: 8px 14px; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    :focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="Навигация">
+      <a href="{{ url_for('index') }}">Оценка квартиры</a>
+      <a href="{{ url_for('dashboard') }}">Мониторинг</a>
+    </nav>
+    <h1>Чат по объявлениям</h1>
+    <p class="hint">Задавайте самостоятельные вопросы о квартирах из учебного каталога.</p>
+    <section id="messages" role="log" aria-label="Сообщения"></section>
+    <form id="chat" data-url="{{ url_for('ask_chat') }}">
+      <label for="token">Токен API</label>
+      <input id="token" type="password" autocomplete="off" required>
+      <label for="question">Вопрос</label>
+      <textarea id="question" maxlength="1000" placeholder="Например, какие квартиры есть рядом с метро?" required></textarea>
+      <button type="submit">Отправить</button>
+    </form>
+    <p id="status" role="status"></p>
+  </main>
+  <script>
+    // автор: Ильяков Максим, МО25-1м
+    const form = document.querySelector('#chat');
+    const token = document.querySelector('#token');
+    const questionField = document.querySelector('#question');
+    const messages = document.querySelector('#messages');
+    const status = document.querySelector('#status');
+    const submit = form.querySelector('button');
+
+    function addMessage(author, text, sources = [], cssClass = '') {
+      const article = document.createElement('article');
+      if (cssClass) article.classList.add(cssClass);
+      const label = document.createElement('strong');
+      label.textContent = author;
+      const content = document.createElement('p');
+      content.textContent = text;
+      article.append(label, content);
+      if (sources.length) {
+        const heading = document.createElement('strong');
+        heading.textContent = 'Карточки в контексте';
+        const list = document.createElement('ul');
+        for (const source of sources) {
+          const item = document.createElement('li');
+          item.textContent = '[' + source.id + '] ' + source.title;
+          list.append(item);
+        }
+        article.append(heading, list);
+      }
+      messages.append(article);
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const question = questionField.value.trim();
+      if (!question) {
+        status.textContent = 'Введите вопрос.';
+        return;
+      }
+      submit.disabled = true;
+      status.textContent = 'Поиск по каталогу и подготовка ответа…';
+      try {
+        const response = await fetch(form.dataset.url, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token.value.trim()},
+          body: JSON.stringify({question})
+        });
+        if (response.status === 401) {
+          status.textContent = 'Проверьте токен API.';
+          return;
+        }
+        const result = await response.json();
+        if (!response.ok) {
+          status.textContent = result.error || 'Запрос не выполнен.';
+          return;
+        }
+        addMessage('Вы', question, [], 'question');
+        addMessage('Консультант', result.answer, result.sources);
+        questionField.value = '';
+        status.textContent = '';
+      } catch {
+        status.textContent = 'Не удалось получить ответ от сервиса.';
+      } finally {
+        submit.disabled = false;
+        questionField.focus();
+      }
+    });
+  </script>
+</body>
+</html>
