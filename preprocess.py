@@ -1,23 +1,25 @@
+# автор: Ильяков Максим, МО25-1м
+
 import os
 import re
 import glob
 import pandas as pd
 
 
-# Возможные варианты написания заголовка колонки со ссылкой
+# возможные варианты написания заголовка колонки со ссылкой
 ID_COLUMN_CANDIDATES = ["sNO6x href", "sNO6x  href", "href"]
 
 
 def find_id_column(df: pd.DataFrame) -> int | None:
     """Ищет индекс колонки, содержащей ссылки на объявления domclick."""
-    # 1. По точному совпадению заголовка в первых строках
+    # ищем точное совпадение заголовка в первых строках
     for col_idx in df.columns:
         for row_idx in range(min(5, len(df))):
             cell = str(df.iat[row_idx, col_idx]).strip().lower()
             if cell in [c.lower() for c in ID_COLUMN_CANDIDATES]:
                 return col_idx
 
-    # 2. Fallback: ищем колонку, где большинство значений — ссылки на domclick card
+    # ищем колонку, где большинство значений — ссылки на объявления
     for col_idx in df.columns:
         col_vals = df[col_idx].dropna().astype(str)
         if len(col_vals) == 0:
@@ -96,7 +98,7 @@ def process_excel_file(path: str) -> pd.DataFrame:
         if id_value is None:
             continue  # пропускаем строки без id (шапка, пустые и т.п.)
 
-        # Для остальных признаков склеиваем все ячейки, КРОМЕ колонки со ссылкой
+        # склеиваем все ячейки, кроме колонки со ссылкой
         other_text = " | ".join(
             str(v) for i, v in enumerate(row.values)
             if i != id_col and str(v).strip()
@@ -110,24 +112,35 @@ def process_excel_file(path: str) -> pd.DataFrame:
 
 
 def main(folder: str, out_dir: str = "features",
-         out_name: str = "raw_features.csv"):
-    files = glob.glob(os.path.join(folder, "*.xls*"))
+         out_name: str = "raw_features.csv", *, strict: bool = False):
+    files = sorted(
+        path for path in glob.glob(os.path.join(folder, "*.xls*"))
+        if os.path.isfile(path) and not os.path.basename(path).startswith("~$")
+    )
     if not files:
-        print(f"В папке '{folder}' не найдено Excel-файлов.")
+        message = f"В папке '{folder}' не найдено Excel-файлов."
+        if strict:
+            raise FileNotFoundError(message)
+        print(message)
         return
-
-    os.makedirs(out_dir, exist_ok=True)
 
     all_frames = []
     for f in files:
         print(f"Обработка: {f}")
         try:
             df = process_excel_file(f)
-            print(f"  → извлечено записей: {len(df)}")
-            if not df.empty:
-                all_frames.append(df)
         except Exception as e:
+            if strict:
+                raise RuntimeError(f"Не удалось прочитать Excel-файл '{f}'.") from e
             print(f"  ⚠ ошибка: {e}")
+            continue
+
+        print(f"  → извлечено записей: {len(df)}")
+        if df.empty:
+            if strict:
+                raise ValueError(f"В файле '{f}' не найдено объявлений.")
+            continue
+        all_frames.append(df)
 
     if not all_frames:
         print("Не удалось извлечь данные.")
@@ -144,9 +157,10 @@ def main(folder: str, out_dir: str = "features",
             print(f"Удалено дублей по id: {before - len(result)}")
 
     combined_path = os.path.join(out_dir, out_name)
-    result.to_csv(combined_path, index=False, encoding="utf-8-sig")
+    os.makedirs(out_dir, exist_ok=True)
+    result.to_csv(combined_path, index=False, encoding="utf-8-sig", lineterminator="\n")
     print(f"\nИтого сохранено {len(result)} строк в '{combined_path}'")
 
 
 if __name__ == "__main__":
-    main(folder="./data", out_dir="./features")
+    main(folder="./data", out_dir="./features", strict=True)
