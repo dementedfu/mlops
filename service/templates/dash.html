@@ -1,13 +1,15 @@
 <!doctype html>
+<!-- автор: Ильяков Максим, МО25-1м -->
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Логи предсказаний модели (SQLite)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мониторинг предсказаний</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 24px; background: #f6f8fa; color: #24292f; }
-    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-    .cards { display: flex; gap: 16px; margin-bottom: 20px; }
-    .card { background: #fff; padding: 14px 20px; border-radius: 8px; border: 1px solid #d0d7de; min-width: 160px; }
+    .header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .card, .chart { background: #fff; padding: 14px 20px; border-radius: 8px; border: 1px solid #d0d7de; }
     .card .label { font-size: 12px; color: #57606a; }
     .card .val { font-size: 22px; font-weight: 600; margin-top: 4px; }
     table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #d0d7de; font-size: 13px; }
@@ -18,13 +20,19 @@
     .price { font-weight: 700; font-size: 14px; color: #0969da; white-space: nowrap; }
     code { background: #f6f8fa; padding: 2px 5px; border-radius: 4px; font-size: 12px; }
     .btn { background: #0969da; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 13px; }
+    .help { color: #57606a; font-size: 13px; margin: 4px 0; }
+    .chart { margin-bottom: 20px; }
+    .bars { display: flex; align-items: end; gap: 4px; height: 100px; }
+    .bar { flex: 1; background: #0969da; min-width: 4px; border-radius: 3px 3px 0 0; }
+    .bar:focus { outline: 2px solid #24292f; outline-offset: 2px; }
+    .log-table { overflow-x: auto; }
   </style>
 </head>
 <body>
   <div class="header">
     <div>
-      <h2 style="margin:0;">Дашборд логов модели</h2>
-      <div style="color:#57606a; font-size:13px;">БД: <code>{{ db_path }}</code> | Активная модель: <b>{{ active_model }}</b></div>
+      <h1 style="margin:0;">Мониторинг предсказаний</h1>
+      <div class="help">Активная модель <b>{{ active_model }}{% if active_version %} · версия {{ active_version }}{% endif %}</b></div>
     </div>
     <div>
       <a href="/dashboard" class="btn">Обновить</a>
@@ -34,7 +42,7 @@
 
   <div class="cards">
     <div class="card">
-      <div class="label">Всего запросов в БД</div>
+      <div class="label">Запросов в журнале</div>
       <div class="val">{{ stats.total }}</div>
     </div>
     <div class="card">
@@ -42,20 +50,50 @@
       <div class="val" style="color:#116329;">{{ stats.ok_count }}</div>
     </div>
     <div class="card">
+      <div class="label">Ошибки обработки</div>
+      <div class="val">{{ stats.error_count }}</div>
+    </div>
+    <div class="card">
+      <div class="label">Доля HTTP 5xx</div>
+      <div class="val">{{ "%.1f%%"|format(stats.server_error_pct) if stats.server_error_pct is not none else "—" }}</div>
+      <p class="help">Запросов с HTTP-статусом {{ stats.measured_http }}</p>
+    </div>
+    <div class="card">
+      <div class="label">Задержка p95</div>
+      <div class="val">{{ "%.1f мс"|format(stats.p95_ms) if stats.p95_ms is not none else "—" }}</div>
+      <p class="help">Из последних 100 записей измерено {{ stats.latency_sample }}</p>
+    </div>
+    <div class="card">
       <div class="label">Средняя предсказанная цена</div>
-      <div class="val">{{ "{:,.0f}".format(stats.avg_price).replace(",", " ") }} ₽</div>
+      <div class="val">{{ "{:,.0f} ₽".format(stats.avg_price).replace(",", " ") if stats.ok_count else "—" }}</div>
     </div>
   </div>
 
+  {% if recent_prices %}
+  <section class="chart" aria-labelledby="recent-title">
+    <h2 id="recent-title">Последние {{ recent_prices|length }} прогнозов</h2>
+    <p class="help">Слева направо от старых к новым. Цена доступна при наведении на столбец и в журнале.</p>
+    <div class="bars">
+      {% for row in recent_prices %}
+      {% set label = row.timestamp ~ " · " ~ "{:,.0f}".format(row.prediction).replace(",", " ") ~ " ₽" %}
+      <div class="bar" tabindex="0" role="img" aria-label="{{ label }}" title="{{ label }}"
+           style="height:{{ (100 * row.prediction / price_scale)|abs }}%"></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="log-table">
   <table>
     <thead>
       <tr>
         <th>#</th>
         <th>Время</th>
         <th>Модель</th>
-        <th>Статус</th>
-        <th>Вход (сырой запрос)</th>
-        <th>Фичи на входе модели</th>
+        <th>Результат / HTTP</th>
+        <th>Задержка</th>
+        <th>Поля запроса</th>
+        <th>Признаки модели</th>
         <th>Выход модели</th>
       </tr>
     </thead>
@@ -64,14 +102,16 @@
       <tr>
         <td style="color:#57606a;">{{ r.id }}</td>
         <td style="white-space:nowrap;">{{ r.timestamp }}</td>
-        <td><code>{{ r.model }}</code></td>
+        <td><code>{{ r.model }}</code>{% if r.model_version %}<div>Версия {{ r.model_version }}</div>{% endif %}</td>
         <td>
           {% if r.status == "success" %}
             <span class="badge-ok">OK</span>
           {% else %}
             <span class="badge-err">ERROR</span>
           {% endif %}
+          {% if r.http_status is not none %}<div>HTTP {{ r.http_status }}</div>{% endif %}
         </td>
+        <td>{{ "%.1f мс"|format(r.latency_ms) if r.latency_ms is not none else "—" }}</td>
         <td><code>{{ r.raw_input }}</code></td>
         <td>
           {% if r.features %}
@@ -92,12 +132,13 @@
       </tr>
       {% else %}
       <tr>
-        <td colspan="7" style="text-align:center; padding:24px; color:#57606a;">
+        <td colspan="8" style="text-align:center; padding:24px; color:#57606a;">
           Логов пока нет. Отправьте хотя бы один запрос на <code>/api/numbers</code>.
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </body>
 </html>

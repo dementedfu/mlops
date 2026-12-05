@@ -8,6 +8,7 @@
 - [Семинар 1. Дизайн-документ](coursework/sem-01-design-doc.md)
 - [Семинар 2. Пайплайн предобработки с DVC](coursework/sem-02-dvc.md)
 - [Семинар 3. Обучение и трекинг в MLflow](coursework/sem-03-mlflow.md)
+- [Семинар 4. Мониторинг и CI/CD](coursework/sem-04-monitoring-ci.md)
 
 ## Защита семинаров
 
