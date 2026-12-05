@@ -1,0 +1,10 @@
+# автор: Ильяков Максим, МО25-1м
+
+stages:
+  preprocess:
+    cmd: python -X utf8 preprocess.py
+    deps:
+      - data
+      - preprocess.py
+    outs:
+      - features/raw_features.csv

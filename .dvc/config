@@ -1,4 +1,1 @@
-[core]
-    remote = myremote
-['remote "myremote"']
-    url = C:\Users\ailabintsev\tmp\dvcstore
+# локальное хранилище задаётся командой dvc remote add --local
