@@ -8,6 +8,7 @@ import math
 import os
 import sqlite3
 from logging.config import dictConfig
+from pathlib import Path
 from time import perf_counter
 
 from flask import Flask, g, render_template, request
@@ -61,10 +62,12 @@ def verify_token(token):
         return tokens[token]
 
 
-try:
+if __package__:
     from . import predict as prediction_models
-except ImportError:
+    from .catalog_chat import DEFAULT_CATALOG, get_catalog_chat
+else:
     import predict as prediction_models
+    from catalog_chat import DEFAULT_CATALOG, get_catalog_chat
 
 MODEL_NAME = config.get("MODEL_NAME", "baseline_const")
 DB_PATH = "service/predictions.db"
@@ -211,6 +214,33 @@ init_db()
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.get("/chat")
+def chat_page():
+    return render_template("chat.html")
+
+
+@app.post("/api/chat")
+@auth.login_required
+def ask_chat():
+    data = request.get_json(silent=True)
+    question = data.get("question") if isinstance(data, dict) else None
+    if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
+        return {"error": "Введите вопрос длиной от 1 до 1000 символов."}, 400
+
+    try:
+        chat = get_catalog_chat(
+            Path(config.get("CHAT_CATALOG_PATH") or DEFAULT_CATALOG).resolve(),
+            config.get("OLLAMA_URL", "http://127.0.0.1:11434"),
+            config.get("OLLAMA_EMBED_MODEL", "embeddinggemma"),
+            config.get("OLLAMA_CHAT_MODEL", "qwen2.5:0.5b"),
+            float(config.get("CHAT_MIN_SCORE", "0.45")),
+        )
+        return chat.answer(question.strip())
+    except Exception:
+        app.logger.exception("Ошибка чата каталога")
+        return {"error": "Чат временно недоступен. Проверьте конфигурацию Ollama и каталог."}, 503
 
 
 @app.route("/api/numbers", methods=["POST"])

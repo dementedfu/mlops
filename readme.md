@@ -9,6 +9,7 @@
 - [Семинар 2. Пайплайн предобработки с DVC](coursework/sem-02-dvc.md)
 - [Семинар 3. Обучение и трекинг в MLflow](coursework/sem-03-mlflow.md)
 - [Семинар 4. Мониторинг и CI/CD](coursework/sem-04-monitoring-ci.md)
+- [Семинар 5. Чат на Haystack и Ollama](coursework/sem-05-haystack-ollama.md)
 
 ## Защита семинаров
 

@@ -57,6 +57,7 @@ jobs:
           MODEL_NAME: "baseline_const"
           MLFLOW_DISABLE_TELEMETRY: "true"
           MLFLOW_DISABLE_AGENT_HINT: "1"
+          HAYSTACK_TELEMETRY_ENABLED: "false"
         run: python -m pytest -v
 
   delivery:
