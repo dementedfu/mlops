@@ -1,3 +1,5 @@
+# автор: Ильяков Максим, МО25-1м
+
 """Модели предсказания стоимости квартиры.
 
 Каждая модель — функция, которая принимает матрицу признаков X
@@ -18,7 +20,6 @@ import dotenv
 import joblib
 import pandas as pd
 
-dotenv.load_dotenv('.env.example')
 logger = logging.getLogger(__name__)
 
 FEATURES = (
@@ -42,14 +43,16 @@ def lin_reg(X):
     raise NotImplementedError("lin_reg ещё не обучена")
 
 
-# ---------------------------------------------------------------------------
-# Загрузка champion-модели
-# ---------------------------------------------------------------------------
-
-CHAMPION_TAG = os.getenv("CHAMPION_TAG", "champion")
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI")
-MLFLOW_MODEL_NAME = os.getenv("MLFLOW_MODEL_NAME")
-CHAMPION_PATH = os.getenv("CHAMPION_PATH")
+# настройки загрузки champion-модели
+config = {
+    **dotenv.dotenv_values(".env.example"),
+    **{key: value for key, value in dotenv.dotenv_values(".env").items() if value is not None},
+    **os.environ,
+}
+CHAMPION_TAG = config.get("CHAMPION_TAG", "champion")
+MLFLOW_TRACKING_URI = config.get("MLFLOW_TRACKING_URI")
+MLFLOW_MODEL_NAME = config.get("MLFLOW_MODEL_NAME")
+CHAMPION_PATH = config.get("CHAMPION_PATH")
 
 
 def _load_champion_from_mlflow():
@@ -66,23 +69,21 @@ def _load_champion_from_mlflow():
 
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
     client = MlflowClient()
-    model_uri = None
-
-    # 1. Сначала проверяем алиас (например, models:/LinReg@champion)
+    # разрешаем алиас в конкретную версию до загрузки
     try:
-        mv = client.get_model_version_by_alias(MLFLOW_MODEL_NAME, CHAMPION_TAG)
-        model_uri = f"models:/{MLFLOW_MODEL_NAME}@{CHAMPION_TAG}"
-        logger.info("Найдена модель %s по алиасу @%s (v%s)", MLFLOW_MODEL_NAME, CHAMPION_TAG, mv.version)
-    except MlflowException:
-        pass
+        champion = client.get_model_version_by_alias(MLFLOW_MODEL_NAME, CHAMPION_TAG)
+    except MlflowException as exc:
+        if exc.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
+        champion = None
 
-    # 2. Если алиаса нет — ищем среди тегов всех версий модели
-    if model_uri is None:
+    # старые версии реестра могут использовать только теги
+    if champion is None:
         versions = client.search_model_versions(f"name='{MLFLOW_MODEL_NAME}'")
         champion_versions = []
         for v in versions:
             logger.info("Версия %s модели %s: tags=%s", v.version, MLFLOW_MODEL_NAME, v.tags)
-            # Проверяем, встречается ли 'champion' в ключах или значениях тегов
+            # проверяем ключи и значения тегов
             has_tag = any(
                 k.lower() == CHAMPION_TAG.lower() and str(val).lower() in ("true", "1", "yes", "")
                 or str(val).lower() == CHAMPION_TAG.lower()
@@ -99,15 +100,15 @@ def _load_champion_from_mlflow():
             return None
 
         champion = max(champion_versions, key=lambda v: int(v.version))
-        model_uri = f"models:/{MLFLOW_MODEL_NAME}/{champion.version}"
 
+    model_uri = f"models:/{MLFLOW_MODEL_NAME}/{champion.version}"
     logger.info("Загружаем champion-модель из MLflow: %s", model_uri)
     loaded = mlflow.pyfunc.load_model(model_uri)
 
     def predictor(X):
         df = pd.DataFrame(X, columns=FEATURES)
 
-        # Приводим типы строго под схему модели в MLflow
+        # приводим типы к схеме модели в MLflow
         df["total_meters"] = df["total_meters"].astype("float64")
         df["floors_count"] = df["floors_count"].astype("int64")
         for col in ("rooms_1", "rooms_2", "rooms_3"):
@@ -117,6 +118,7 @@ def _load_champion_from_mlflow():
 
         return loaded.predict(df)
 
+    predictor.model_version = str(champion.version)
     return predictor
 
 def _load_champion_from_file():
@@ -134,16 +136,23 @@ def _load_champion_from_file():
 
 
 def mlflow_champion():
-    predictor = _load_champion_from_mlflow() or _load_champion_from_file()
+    try:
+        predictor = _load_champion_from_mlflow()
+    except Exception:
+        predictor = _load_champion_from_file()
+        if predictor is None:
+            raise
+        logger.warning("MLflow недоступен, используется локальная модель", exc_info=True)
+    else:
+        if predictor is None:
+            predictor = _load_champion_from_file()
     if predictor is None:
         raise RuntimeError(
             "Не удалось загрузить champion-модель из MLflow или файла"
         )
     return predictor
 
-# ---------------------------------------------------------------------------
-# Публичный API
-# ---------------------------------------------------------------------------
+# публичный API загрузки моделей
 
 MODELS = {
     "baseline_const": baseline_const,

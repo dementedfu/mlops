@@ -1,3 +1,5 @@
+# автор: Ильяков Максим, МО25-1м
+
 name: ML Service CI
 
 on:
@@ -5,6 +7,9 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+
+permissions:
+  contents: read
 
 jobs:
   lint:
@@ -28,7 +33,7 @@ jobs:
   test-model-and-api:
     name: Проверка модели и Flask API
     runs-on: ubuntu-latest
-    needs: lint  # Запускаем тесты только если код прошёл линтер
+    needs: lint
 
     steps:
       - name: Checkout репозитория
@@ -50,4 +55,25 @@ jobs:
         env:
           APP_TOKEN: "test-ci-token"
           MODEL_NAME: "baseline_const"
-        run: pytest -v
+          MLFLOW_DISABLE_TELEMETRY: "true"
+          MLFLOW_DISABLE_AGENT_HINT: "1"
+        run: python -m pytest -v
+
+  delivery:
+    name: Архив версии для доставки
+    needs: test-model-and-api
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout репозитория
+        uses: actions/checkout@v4
+
+      - name: Сборка архива исходников коммита
+        run: git archive --format=zip --prefix=mlops/ --output="mlops-${GITHUB_SHA}.zip" "$GITHUB_SHA"
+
+      - name: Публикация артефакта
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlops-${{ github.sha }}
+          path: mlops-${{ github.sha }}.zip
+          if-no-files-found: error

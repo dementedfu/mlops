@@ -8,6 +8,8 @@ import pytest
 from mlflow.tracking import MlflowClient
 
 import train
+from service import app as prediction_service
+from service import predict
 
 
 def write_raw_features(path, constant_price=False):
@@ -67,6 +69,24 @@ def test_mlflow_records_baseline_and_only_promotes_better_model(tmp_path, monkey
         assert client.list_artifacts(winner.info.run_id, "predictions")
         loaded = mlflow.pyfunc.load_model(f"models:/{train.REGISTERED_MODEL_NAME}@{train.CHAMPION_TAG}")
         assert len(loaded.predict(train.load_data(raw)[train.FEATURE_COLS].head(1))) == 1
+
+        monkeypatch.setattr(predict, "MLFLOW_TRACKING_URI", uri)
+        monkeypatch.setattr(predict, "MLFLOW_MODEL_NAME", train.REGISTERED_MODEL_NAME)
+        monkeypatch.setattr(prediction_service, "DB_PATH", str(tmp_path / "predictions.db"))
+        monkeypatch.setitem(prediction_service.app.config, "model_name", "mlflow_champion")
+        monkeypatch.setitem(prediction_service.app.config, "predictor", None)
+        monkeypatch.setitem(prediction_service.tokens, "test-ci-token", "ci_user")
+        prediction_service.init_db()
+        with prediction_service.app.test_client() as api:
+            response = api.post(
+                "/api/numbers",
+                json={"area": 52, "rooms": 2, "floor": 3, "total_floors": 9},
+                headers={"Authorization": "Bearer test-ci-token"},
+            )
+        assert response.status_code == 200
+        assert response.json["data"] > 0
+        (logged,), _ = prediction_service.get_dashboard_data()
+        assert logged["model_version"] == str(champion.version)
 
         write_raw_features(raw, constant_price=True)
         train.train(data_path=raw, tracking_uri=uri)
